@@ -1,0 +1,65 @@
+
+import streamlit as st
+import polib
+import datetime
+from pathlib import Path
+
+st.set_page_config(layout="wide")
+
+PO_PATH = "upload.po"
+
+uploaded_file = st.sidebar.file_uploader("Upload een .po bestand", type=["po"])
+if uploaded_file:
+    with open(PO_PATH, "wb") as f:
+        f.write(uploaded_file.read())
+
+mode = st.radio("Navigatie", ["Bewerken", "Admin"], horizontal=True)
+
+@st.cache_data
+def load_po(path):
+    return polib.pofile(path)
+
+if Path(PO_PATH).exists():
+    po = load_po(PO_PATH)
+    total = len(po)
+    per_page = 100
+    page = st.number_input("Pagina", min_value=1, max_value=((total - 1) // per_page + 1), value=1)
+    start = (page - 1) * per_page
+    end = min(start + per_page, total)
+
+    st.write(f"Entries {start + 1} t/m {end} van {total}")
+
+    show_untranslated = st.checkbox("Toon alleen onvertaalde entries")
+
+    for idx, entry in enumerate(po[start:end]):
+        if show_untranslated and entry.msgstr:
+            continue
+
+        col1, col2, col3 = st.columns([4, 4, 1])
+
+        with col1:
+            st.markdown(f"**Engels:** {entry.msgid}")
+        with col2:
+            if f"edit_{idx}" in st.session_state:
+                new_val = st.text_input("Nieuwe vertaling", value=entry.msgstr, key=f"editbox_{idx}")
+                if st.button("Opslaan", key=f"save_{idx}"):
+                    entry.msgstr = new_val
+                    st.session_state.pop(f"edit_{idx}")
+                    po.save(PO_PATH)
+            else:
+                st.markdown(f"**Nederlands:** {entry.msgstr or '—'}")
+        with col3:
+            b1, b2 = st.columns(2)
+            with b1:
+                if st.button("AI", key=f"ai_{idx}"):
+                    ai_output = f"AI suggestie voor: {entry.msgid}"
+                    entry.msgstr = ai_output
+                    po.save(PO_PATH)
+            with b2:
+                if f"edit_{idx}" not in st.session_state:
+                    if st.button("Edit", key=f"edit_{idx}"):
+                        st.session_state[f"edit_{idx}"] = True
+
+if mode == "Admin":
+    st.subheader("Admin instellingen")
+    st.write("Hier komen modelkeuze, logboek en exportopties.")
